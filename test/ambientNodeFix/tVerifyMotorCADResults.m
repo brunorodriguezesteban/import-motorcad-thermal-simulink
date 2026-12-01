@@ -8,17 +8,27 @@ classdef tVerifyMotorCADResults < AmbientFixTestCase
     % and run this class (it is part of runAmbientNodeFixVerification
     % "offline").
     %
-    % Tests:
-    %   testEachRunPassed        Every Motor-CAD run passed all its tests.
-    %                            Its Motor-CAD log is copied into this log.
-    %   testBothLayoutsCovered   There is a run with a legacy (pre-2025)
-    %                            Motor-CAD and one with a new Motor-CAD
-    %                            (ambient included in the exports).
-    %   testLayoutSnapshotsAgree For each .mot file, the legacy and the new
-    %                            Motor-CAD export the same nodes. The
-    %                            values are compared and logged only.
+    % A run counts as "new Motor-CAD" when its exports have the
+    % ambient-included layout, and as "legacy Motor-CAD" when they have the
+    % legacy layout. The layout is detected from the files Motor-CAD wrote,
+    % so it does not depend on the version number being reported.
     %
-    % Until results are available, the tests are Incomplete (not failed).
+    % Tests:
+    %   testEachRunPassed           Every returned run passed all its tests
+    %                               and has a single layout. Its Motor-CAD
+    %                               log is copied into this log.
+    %   testNewMotorCADRunPassed    REQUIRED: at least one run with a new
+    %                               Motor-CAD passed. FAILS until there is
+    %                               one.
+    %   testLegacyMotorCADRunPassed Recommended: at least one run with a
+    %                               legacy Motor-CAD passed. Incomplete until
+    %                               there is one.
+    %   testLayoutSnapshotsAgree    For each .mot file, the legacy and the
+    %                               new Motor-CAD export the same nodes. The
+    %                               values are compared and logged only.
+    %
+    % Without any results, testNewMotorCADRunPassed fails and the other
+    % tests are Incomplete.
     % Results go to tVerifyMotorCADResults.log in this folder, overwritten
     % at each run.
 
@@ -112,25 +122,39 @@ classdef tVerifyMotorCADResults < AmbientFixTestCase
                     id + "not all Motor-CAD tests passed (see the log above).");
                 test.verifyEqual(info.NumFailed, 0, id + "some tests failed.");
                 test.verifyEqual(info.NumIncomplete, 0, id + "some tests were skipped.");
-                test.verifyNotEmpty(info.Layouts, id + "the export layout was not recorded.");
+                test.verifyNumElements(info.Layouts, 1, id + ...
+                    "expected exactly one export layout (both .mot files must give the same layout).");
             end
         end
 
-        function testBothLayoutsCovered(test)
-            test.beginTest("Runs with both a legacy and a new Motor-CAD are available");
-            test.assumeNotEmptyRuns();
-            covered = strings(0,1);
-            for r = test.Runs
-                covered = [covered; string(r.Info.Layouts(:))]; %#ok<AGROW>
+        function testNewMotorCADRunPassed(test)
+            % REQUIRED. The fix targets the new Motor-CAD export, so the
+            % verification is not complete without a passing run on a
+            % Motor-CAD version that writes the ambient-included layout.
+            % This test FAILS (it is not skipped) while no such run exists.
+            test.beginTest("A new Motor-CAD (ambient-included exports) run passed  [required]");
+            [passing, withLayout] = test.runsWithLayout("ambientIncluded");
+            test.logRunsWithLayout("ambientIncluded", passing, withLayout);
+            test.verifyNotEmpty(withLayout, ...
+                "Not verified with a new Motor-CAD: no result has the ambient-included export layout. " + ...
+                "Ask a colleague with a new Motor-CAD to run runMotorCADVerification and put the .zip in " + ...
+                test.ResultsFolder);
+            if ~isempty(withLayout)
+                test.verifyNotEmpty(passing, ...
+                    "There are new Motor-CAD results, but none of those runs passed all its tests.");
             end
-            covered = unique(covered);
-            missing = setdiff(test.Layouts, covered);
-            test.logLine("Layouts covered: %s", strjoin(covered, ", "));
-            if ~isempty(missing)
-                test.logLine("Still missing  : %s", strjoin(missing, ", "));
-                test.logLine("(legacy = pre-2025 Motor-CAD; ambientIncluded = new Motor-CAD)");
-            end
-            test.assumeEmpty(missing, "No Motor-CAD run yet for layout(s): " + strjoin(missing, ", "));
+        end
+
+        function testLegacyMotorCADRunPassed(test)
+            % Recommended. Checks that the legacy layout still works.
+            % Skipped (Incomplete) while no legacy run exists, failed if a
+            % legacy run did not pass.
+            test.beginTest("A legacy Motor-CAD (pre-2025 exports) run passed  [recommended]");
+            [passing, withLayout] = test.runsWithLayout("legacy");
+            test.logRunsWithLayout("legacy", passing, withLayout);
+            test.assumeNotEmpty(withLayout, "No result from a legacy Motor-CAD yet.");
+            test.verifyNotEmpty(passing, ...
+                "There are legacy Motor-CAD results, but none of those runs passed all its tests.");
         end
 
         function testLayoutSnapshotsAgree(test, model)
@@ -179,6 +203,35 @@ classdef tVerifyMotorCADResults < AmbientFixTestCase
                 test.logLine("SKIPPED: no Motor-CAD results in %s yet.", test.ResultsFolder);
             end
             test.assumeNotEmpty(test.Runs, "No Motor-CAD results yet in " + test.ResultsFolder);
+        end
+
+        function [passing, withLayout] = runsWithLayout(test, layout)
+            % Runs whose exports had this layout, and those of them that
+            % passed every test (with at least one Motor-CAD test run)
+            withLayout = test.Runs([]);
+            passing = test.Runs([]);
+            for r = test.Runs
+                if ~isequal(r.Info.Layouts, layout)
+                    continue
+                end
+                withLayout(end+1) = r; %#ok<AGROW>
+                i = r.Info;
+                if i.NumMotorCADTests > 0 && i.NumMotorCADPassed == i.NumMotorCADTests ...
+                        && i.NumFailed == 0 && i.NumIncomplete == 0
+                    passing(end+1) = r; %#ok<AGROW>
+                end
+            end
+        end
+
+        function logRunsWithLayout(test, layout, passing, withLayout)
+            test.logLine("Results in %s: %d", test.ResultsFolder, numel(test.Runs));
+            test.logLine("Runs with the %s layout: %d (%d passed)", layout, numel(withLayout), numel(passing));
+            for r = withLayout
+                [~, name, ext] = fileparts(r.ZipFile);
+                test.logLine("  %s%s: Motor-CAD %s, host %s, %s, passed=%d", name, ext, ...
+                    string(r.Info.MotorCADVersion), string(r.Info.Host), string(r.Info.Finished), ...
+                    any(arrayfun(@(p) p.ZipFile == r.ZipFile, passing)));
+            end
         end
 
         function [file, run] = latestSnapshot(test, model, layout)

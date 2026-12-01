@@ -73,6 +73,14 @@ function zipFile = runMotorCADVerification()
         fprintf(2, ['\nThe Motor-CAD tests did not run. See the reason in ' ...
             'test/ambientNodeFix/tVerifyWithMotorCAD.log (also in the zip file).\n']);
     end
+    if isequal(info.Layouts, "ambientIncluded")
+        fprintf('\nThis Motor-CAD writes the NEW export layout (ambient node included):\n');
+        fprintf('this is the run that verifies the fix.\n');
+    elseif isequal(info.Layouts, "legacy")
+        fprintf(2, ['\nThis Motor-CAD writes the OLD (legacy) export layout. The fix must also be\n' ...
+            'verified with a NEW Motor-CAD version. If you have a newer Motor-CAD, make it the\n' ...
+            'default and run runMotorCADVerification again.\n']);
+    end
     fprintf('\nPlease send this file back (whatever the result):\n    %s\n\n', zipFile);
     if ispc
         winopen(outFolder);
