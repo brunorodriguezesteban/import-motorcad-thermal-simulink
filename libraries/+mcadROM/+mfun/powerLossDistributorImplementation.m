@@ -14,13 +14,14 @@ function nodeloss = powerLossDistributorImplementation(Tnodes, lossEachType, ...
     % - RotorCopperTempCoefResistivity: [double 1x1]: Rotor temperature coefficient for copper resistivity
     % - LossDistrForEachType [double MxN]: Distribution of node losses for each loss type
     % - numStates [double 1x1]: Number of states (nodes)
-    % - CapMat [double Nx1]: Node thermal capacitance vector.
+    % - CapMat [double Nx1]: Node thermal capacitance vector. Fixed-temperature
+    %   nodes, including ambient, have a capacitance of 1e20 or more.
     % - CoolantArrayIdxs [double Px1]: Array of coolant indices.
     % 
     % Output arguments:
     % - nodeloss: [double Nx1]: Node power losses.
 
-    % Copyright 2022 The MathWorks, Inc.
+    % Copyright 2022-2026 The MathWorks, Inc.
     
     % Stator copper loss temperature correction
     idxStatorCopperLoss = 1; 
@@ -53,7 +54,7 @@ function nodeloss = powerLossDistributorImplementation(Tnodes, lossEachType, ...
     nodeloss = zeros(numStates,1); 
     nodeloss(:) = statorCopperLossNodes.*temperatureFactorStatorCopper + rotorCopperLossNodes.*temperatureFactorRotorCopper + otherlossNodes; 
 
-    nodeloss(1) = 0; % Ambient node is constant temperature, loss has no sense. 
+    nodeloss(CapMat >= 1e20) = 0; % Fixed-temperature nodes (including ambient) have very large capacitance; loss has no sense.
     nodeloss(CoolantArrayIdxs) = 0; % Fluid heatflow to be computed in the State-Space model with upstream correction. 
 end
 

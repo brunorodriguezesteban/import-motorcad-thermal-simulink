@@ -1,1 +1,12 @@
 # List of untracked files to ignore
+
+# Ambient-node fix verification outputs (rewritten at each run)
+test/ambientNodeFix/*.log
+test/ambientNodeFix/*.png
+test/ambientNodeFix/MotorCADExport_*.mat
+MotorCADVerificationResults/
+test/ambientNodeFix/motorcadResults/
+
+# Simulink build artifacts created by the tests
+*.slxc
+slprj/

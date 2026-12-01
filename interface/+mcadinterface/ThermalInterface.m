@@ -1,7 +1,7 @@
 classdef ThermalInterface < mcadinterface.BasicInterface
     %THERMALINTERFACE Motor-CAD interface for thermal modeling workflows.
    
-    % Copyright 2022-2025 The MathWorks, Inc.
+    % Copyright 2022-2026 The MathWorks, Inc.
 
     properties(SetAccess=protected)
         workingDirectory % Working directory
@@ -211,62 +211,12 @@ classdef ThermalInterface < mcadinterface.BasicInterface
             %   ResMat    - (NxN double) Node resistance matrix.
             %   PowMat    - (Nx1 double) Node steady-state power vector.
             %   TempMat   - (Nx1 double) Node temperature boundary condition.
-            %   McadIdxes - (Nx1 int32) List of corresponding Motor-CAD indices.
-        
-            motFileName = obj.motFullFile;
-        
-            CapFileName = strrep(motFileName, '.mot', '.cmf');
-            ResFileName = strrep(motFileName, '.mot', '.rmf');
-            PowFileName = strrep(motFileName, '.mot', '.pmf');
-            TempFileName = strrep(motFileName, '.mot', '.tmf');
-        
-            % Read cmf file
-            [CapMatNm1, CapMcadIdxes] = readMfFile1D(CapFileName); % size numNodes-1
-            numNodes = length(CapMatNm1) + 1; % number of nodes (+1 for ambient)
-            CapMat = zeros(numNodes,1);
-            CapMat(2:end) = CapMatNm1;
-        
-            % Read rmf file
-            ResMat = readMfFile2D(ResFileName, numNodes); % Assuming readMfFile2D remains unchanged
-        
-            % Read pmf file
-            [PowMatNm1, PowMcadIdxes] = readMfFile1D(PowFileName); % size numNodes-1
-            PowMat = zeros(numNodes,1);
-            PowMat(2:end) = PowMatNm1;
-        
-            % Read tmf file
-            [TempMat, TempMcadIdxes] = readMfFile1D(TempFileName); % size numNodes
-        
-            % Handle Ambient Node
-            CapMat(1,1) = 1e20; % Ambient must have large capacitance
-            for idx_node = 2:numNodes      
-                if TempMat(idx_node) ~= -10000000 % Fixed-temperature node
-                    % Model these nodes as having very large capacitances
-                    CapMat(idx_node) = 1e20;
-                end 
-            end
-        
-            % Consistency Check: Ensure that Cap, Pow, and Temp files have consistent indices
-            % Assuming that Motor-CAD indices are unique and ordered, except for ambient
-            % If not, additional mapping may be required
-        
-            % For simplicity, assuming that CapMcadIdxes and PowMcadIdxes correspond to nodes 2:numNodes
-            % and TempMcadIdxes includes node 1 (ambient) followed by nodes 2:numNodes
-        
-            % Assign Motor-CAD indices
-            % Ambient node assumed to have index 0 or a special identifier
-            % Here, we will assign a special index for ambient, e.g., 0
-            McadIdxes = zeros(numNodes,1); % Initialize with 0 for ambient
-            McadIdxes(2:end) = CapMcadIdxes; % Assign indices from .cmf (excluding ambient)
-        
-            % Optionally, verify that PowMcadIdxes match CapMcadIdxes
-            if ~isequal(PowMcadIdxes, CapMcadIdxes)
-                warning('Mismatch between Motor-CAD indices in .cmf and .pmf files.');
-            end
-            if ~isequal(TempMcadIdxes(2:end), CapMcadIdxes)
-                warning('Mismatch between Motor-CAD indices in .cmf and .tmf files.');
-            end
-        
+            %   McadIdxes - (Nx1 double) List of corresponding Motor-CAD indices.
+            %
+            % See also mcadinterface.ThermalInterface.readThermalMatrixFiles
+
+            [CapMat, ResMat, PowMat, TempMat, McadIdxes] = ...
+                mcadinterface.ThermalInterface.readThermalMatrixFiles(obj.motFullFile);
         end
 
         function [GroupNamesAndMcadIdxes, NodeNamesAndMcadIdx] = updateMatricesAndGroupNamesAndNodes(obj)
@@ -462,7 +412,7 @@ classdef ThermalInterface < mcadinterface.BasicInterface
                     PnodesVec(idxNode, idxTime) = y;
                 end
             end
-            PnodesVec(1,:) = 0; 
+            PnodesVec(mcadIdxs == 0, :) = 0; % Ambient node (Motor-CAD index 0) is fixed temperature
         end
 
         function plotTransientTemperatureForNodeMcadIdxs(obj, mcadIdxs)
@@ -1354,6 +1304,102 @@ classdef ThermalInterface < mcadinterface.BasicInterface
 
         end
 
+    end
+
+    methods(Static)
+        function [CapMat, ResMat, PowMat, TempMat, McadIdxes] = readThermalMatrixFiles(motFullFile)
+            %READTHERMALMATRIXFILES Reads the Motor-CAD thermal matrix export files (.cmf, .rmf, .pmf, .tmf).
+            %
+            % [CapMat, ResMat, PowMat, TempMat, McadIdxes] = readThermalMatrixFiles(motFullFile)
+            %
+            % Reads the files that Motor-CAD export_matrices writes next to
+            % motFullFile. Does not require a connection to Motor-CAD.
+            %
+            % Two export layouts are supported:
+            %   - Legacy layout: .cmf and .pmf omit the ambient node, while
+            %     .tmf and .rmf include it as the first entry. The ambient
+            %     node is added to CapMat and PowMat as row 1, with
+            %     Motor-CAD index 0.
+            %   - Ambient-included layout (newer Motor-CAD versions): all
+            %     files include the ambient node (Motor-CAD index 0). The
+            %     files are used as they are.
+            %
+            % Fixed-temperature nodes (TempMat ~= -10000000), including
+            % ambient, get a very large capacitance (1e20).
+            %
+            % Outputs:
+            %   CapMat    - (Nx1 double) Node capacitance vector.
+            %   ResMat    - (NxN double) Node resistance matrix.
+            %   PowMat    - (Nx1 double) Node steady-state power vector.
+            %   TempMat   - (Nx1 double) Node temperature boundary condition.
+            %   McadIdxes - (Nx1 double) List of corresponding Motor-CAD indices.
+
+            CapFileName = strrep(motFullFile, '.mot', '.cmf');
+            ResFileName = strrep(motFullFile, '.mot', '.rmf');
+            PowFileName = strrep(motFullFile, '.mot', '.pmf');
+            TempFileName = strrep(motFullFile, '.mot', '.tmf');
+
+            % Read 1-D files
+            [CapVals, CapMcadIdxes] = readMfFile1D(CapFileName);
+            [PowVals, PowMcadIdxes] = readMfFile1D(PowFileName);
+            [TempVals, TempMcadIdxes] = readMfFile1D(TempFileName);
+            CapVals = CapVals(:); CapMcadIdxes = CapMcadIdxes(:);
+            PowVals = PowVals(:); PowMcadIdxes = PowMcadIdxes(:);
+            TempMat = TempVals(:); TempMcadIdxes = TempMcadIdxes(:);
+
+            ambientMcadIdx = 0;
+            numNodes = numel(TempMat);
+            numCap = numel(CapVals);
+            hasAmbientInCap = any(CapMcadIdxes == ambientMcadIdx);
+
+            if numel(PowVals) ~= numCap
+                error('mcadinterface:ThermalInterface:InconsistentExportFiles', ...
+                      'The .pmf file has %d nodes, but the .cmf file has %d nodes.', ...
+                      numel(PowVals), numCap);
+            end
+
+            if numNodes == numCap + 1 && ~hasAmbientInCap
+                % Legacy layout: add the ambient node as row 1
+                CapMat = [0; CapVals];
+                PowMat = [0; PowVals];
+                McadIdxes = [ambientMcadIdx; CapMcadIdxes];
+                if ~isequal(PowMcadIdxes, CapMcadIdxes)
+                    warning('Mismatch between Motor-CAD indices in .cmf and .pmf files.');
+                end
+            elseif numNodes == numCap && hasAmbientInCap
+                % Ambient-included layout: use the files as they are
+                CapMat = CapVals;
+                PowMat = PowVals;
+                McadIdxes = CapMcadIdxes;
+                if ~isequal(PowMcadIdxes, CapMcadIdxes)
+                    warning('Mismatch between Motor-CAD indices in .cmf and .pmf files.');
+                end
+            else
+                if hasAmbientInCap
+                    ambientStatus = 'present';
+                else
+                    ambientStatus = 'missing';
+                end
+                error('mcadinterface:ThermalInterface:UnrecognizedExportLayout', ...
+                      ['Unrecognized Motor-CAD thermal matrix export layout: ' ...
+                       '.tmf has %d nodes, .cmf has %d nodes, and the ambient node ' ...
+                       '(Motor-CAD index %d) is %s in .cmf.'], ...
+                       numNodes, numCap, ambientMcadIdx, ambientStatus);
+            end
+
+            if ~isequal(TempMcadIdxes, McadIdxes)
+                warning('Mismatch between Motor-CAD indices in .cmf and .tmf files.');
+            end
+
+            % Fixed-temperature nodes, including ambient, are modeled with
+            % very large capacitances
+            isFixedTemp = TempMat ~= -10000000;
+            isFixedTemp(McadIdxes == ambientMcadIdx) = true; % Ambient is always fixed
+            CapMat(isFixedTemp) = 1e20;
+
+            % Read rmf file
+            ResMat = readMfFile2D(ResFileName, numNodes);
+        end
     end
 
     methods(Access=private)
