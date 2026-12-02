@@ -255,7 +255,7 @@ classdef ThermalInterface < mcadinterface.BasicInterface
         
             % --- 5) READ THE .NMF FILE (WHERE NODE NAMES ARE NOT TRUNCATED) ---
             motFileName = obj.motFullFile;
-            NodeFileName = strrep(motFileName, '.mot', '.nmf');
+            NodeFileName = regexprep(motFileName, '\.mot$', '.nmf');
             [GroupNames, nodeNames, GroupIdxs, nmfMcadIdxs] = readNmfFile(NodeFileName);
             %
             %  > GroupNames  : e.g. {'Stator (Active)', 'Spray Cooling', ...}
@@ -1334,10 +1334,10 @@ classdef ThermalInterface < mcadinterface.BasicInterface
             %   TempMat   - (Nx1 double) Node temperature boundary condition.
             %   McadIdxes - (Nx1 double) List of corresponding Motor-CAD indices.
 
-            CapFileName = strrep(motFullFile, '.mot', '.cmf');
-            ResFileName = strrep(motFullFile, '.mot', '.rmf');
-            PowFileName = strrep(motFullFile, '.mot', '.pmf');
-            TempFileName = strrep(motFullFile, '.mot', '.tmf');
+            CapFileName = regexprep(motFullFile, '\.mot$', '.cmf');
+            ResFileName = regexprep(motFullFile, '\.mot$', '.rmf');
+            PowFileName = regexprep(motFullFile, '\.mot$', '.pmf');
+            TempFileName = regexprep(motFullFile, '\.mot$', '.tmf');
 
             % Read 1-D files
             [CapVals, CapMcadIdxes] = readMfFile1D(CapFileName);

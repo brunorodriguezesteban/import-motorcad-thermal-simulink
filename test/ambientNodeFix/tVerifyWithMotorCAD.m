@@ -30,6 +30,10 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
     %       models in models/ are not changed. A plot of each comparison
     %       is saved as a .png file in this folder.
     %
+    % Motor-CAD executable: MCAD_EXE if set, otherwise the newest one that
+    % findMotorCADExecutables finds. It is passed to PyMotorCAD with
+    % set_motorcad_exe, so MOTORCAD_ACTIVEX is not needed.
+    %
     % If Motor-CAD or PyMotorCAD is not available, all tests are skipped
     % (Incomplete) and the log says why.
     %
@@ -56,6 +60,7 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
     end
 
     properties (SetAccess = private)
+        MotorCADExe (1,1) string = "" % Executable that PyMotorCAD starts
         TestFolder (1,1) string = ""
         ExpectedLayout (1,1) string = ""
         SkipReason (1,1) string = "" % Not empty when Motor-CAD is unavailable
@@ -96,7 +101,11 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
                 catch
                     log.line("PyMotorCAD : (version not reported)");
                 end
-                % 2) Motor-CAD itself must start (installed and licensed)
+                % 2) Choose the Motor-CAD executable
+                test.selectMotorCADExecutable(mod);
+            end
+            if test.SkipReason == "" && ~isempty(mod)
+                % 3) Motor-CAD itself must start (installed and licensed)
                 try
                     mcad = mod.MotorCAD();
                     try
@@ -112,6 +121,62 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
             if test.SkipReason ~= ""
                 log.line("SKIPPED: %s", test.SkipReason);
             end
+        end
+    end
+
+    methods (Access = private)
+        function selectMotorCADExecutable(test, mod)
+            % Tell PyMotorCAD which Motor-CAD to start. Uses MCAD_EXE if set
+            % (runMotorCADVerification sets it for each installed version),
+            % otherwise the newest Motor-CAD found on this computer.
+            % Without this, PyMotorCAD finds Motor-CAD only through the
+            % PYMOTORCAD_EXE or MOTORCAD_ACTIVEX environment variables.
+            log = test.TestLog;
+            exe = string(getenv('MCAD_EXE'));
+            if exe ~= ""
+                log.line("MCAD_EXE   : %s", exe);
+                if ~isfile(exe)
+                    test.SkipReason = "MCAD_EXE does not point to a file: " + exe;
+                    return
+                end
+            else
+                [exes, searched] = findMotorCADExecutables();
+                log.line("MCAD_EXE is not set. Searched for Motor-CAD in:");
+                for s = searched'
+                    log.line("  %s", s);
+                end
+                log.line("Found %d Motor-CAD executable(s):", numel(exes));
+                for e = exes'
+                    log.line("  %s", e);
+                end
+                if isempty(exes)
+                    test.SkipReason = "Motor-CAD was not found on this computer (see the places searched above). " + ...
+                        "Install Motor-CAD, or give its executable: runMotorCADVerification(""C:\...\Motor-CAD.exe""), " + ...
+                        "or set the MCAD_EXE environment variable before running this class.";
+                    return
+                end
+                exe = exes(1);
+            end
+            owner = mod;
+            if ~py.hasattr(owner, 'set_motorcad_exe')
+                try
+                    owner = py.importlib.import_module('ansys.motorcad.core.rpc_client_core');
+                catch
+                end
+            end
+            if ~py.hasattr(owner, 'set_motorcad_exe')
+                test.SkipReason = "This PyMotorCAD version has no set_motorcad_exe. Upgrade it with: " + ...
+                    "pip install --user --upgrade ansys-motorcad-core (runMotorCADVerification does it automatically).";
+                return
+            end
+            try
+                owner.set_motorcad_exe(char(exe));
+            catch ex
+                test.SkipReason = "PyMotorCAD did not accept the Motor-CAD executable " + exe + ": " + string(ex.message);
+                return
+            end
+            test.MotorCADExe = exe;
+            log.line("Motor-CAD executable used: %s", exe);
         end
     end
 
@@ -132,11 +197,30 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
             test.skipIfMotorCADUnavailable();
             mot = char(test.projectFile(motFile));
 
+            % Delete the export files of an earlier run (possibly with
+            % another Motor-CAD version), so that only files written by this
+            % Motor-CAD can be read
+            exports = matrixExportFiles(mot);
+            for f = exports(isfile(exports))'
+                delete(f);
+            end
+            test.assertFalse(any(isfile(exports)), ...
+                "Cannot delete the export files of an earlier run (are they open?): " + ...
+                strjoin(exports(isfile(exports)), ", "));
+            % Tolerance for a file server with another clock
+            exportStart = datetime('now') - minutes(1);
+
             % The constructor runs a steady-state solve, exports the
             % matrices, and reads them. Defect 1 made this step error.
             t0 = tic;
             intf = ThermalInterfaceProbe(mot);
             test.addTeardown(@delete, intf);
+            for f = exports'
+                test.assertTrue(isfile(f), "Motor-CAD did not write the export file " + f);
+                d = dir(f);
+                test.assertGreaterThanOrEqual(datetime(d.datenum, 'ConvertFrom', 'datenum'), exportStart, ...
+                    "The export file is older than this test: " + f);
+            end
             test.logLine("Motor-CAD version : %s", intf.motorCADVersion());
             test.logLine("Interface created : %.1f s", toc(t0));
 
@@ -220,7 +304,7 @@ classdef tVerifyWithMotorCAD < AmbientFixTestCase
             % Snapshot for the cross-version comparison
             if ismember(info.Layout, test.KnownLayouts)
                 snap = struct('Model', model, 'Layout', info.Layout, ...
-                    'MotorCADVersion', intf.motorCADVersion(), ...
+                    'MotorCADVersion', intf.motorCADVersion(), 'MotorCADExe', test.MotorCADExe, ...
                     'Created', string(datetime('now')), ...
                     'CapMat', CapMat, 'ResMat', ResMat, 'PowMat', PowMat, ...
                     'TempMat', TempMat, 'McadIdxes', McadIdxes, ...
@@ -522,4 +606,10 @@ function m = maxOrZero(x)
     else
         m = max(x);
     end
+end
+
+function files = matrixExportFiles(motFullFile)
+    % Files that Motor-CAD export_matrices writes next to the .mot file
+    [folder, name] = fileparts(string(motFullFile));
+    files = fullfile(folder, name + [".cmf"; ".rmf"; ".pmf"; ".tmf"; ".nmf"]);
 end

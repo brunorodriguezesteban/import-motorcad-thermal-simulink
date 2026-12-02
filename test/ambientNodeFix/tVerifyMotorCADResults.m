@@ -103,6 +103,9 @@ classdef tVerifyMotorCADResults < AmbientFixTestCase
                 test.logLine("Host %s, user %s, MATLAB %s", string(info.Host), string(info.User), string(info.MATLAB));
                 test.logLine("Motor-CAD %s, layout %s, %s to %s", string(info.MotorCADVersion), ...
                     strjoin(string(info.Layouts), "+"), string(info.Started), string(info.Finished));
+                if isfield(info, 'MotorCADExe')
+                    test.logLine("Motor-CAD executable: %s", string(info.MotorCADExe));
+                end
                 test.logLine("All tests: %d passed, %d failed, %d incomplete; Motor-CAD tests: %d of %d passed", ...
                     info.NumPassed, info.NumFailed, info.NumIncomplete, info.NumMotorCADPassed, info.NumMotorCADTests);
                 notPassed = string(info.NotPassed);

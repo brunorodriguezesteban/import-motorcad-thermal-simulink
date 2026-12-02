@@ -13,7 +13,7 @@ function results = runAmbientNodeFixVerification(mode)
     %   tVerifyOfflineSuites                 x                  x        x
     %   tVerifyShippedModelsAmbientMask      x                  x        x
     %   tVerifyMotorCADResults               x                           x
-    %   tVerifyWithMotorCAD                           x         x        x
+    %   tVerifyWithMotorCAD                           x                  x
     %
     %   tVerifyOfflineSuites             step 1 and 2b: tReadThermalMatrixFiles,
     %                                    test/libraries/mcadROM_lib/t*.m, and
@@ -33,8 +33,15 @@ function results = runAmbientNodeFixVerification(mode)
     %                                    and compares the legacy and the
     %                                    ambient-included runs.
     %
+    % runMotorCADVerification runs "colleague" once, then "motorcad" once
+    % per installed Motor-CAD version (it sets MCAD_EXE for each one).
+    %
+    % Simulink and Stateflow build files go to a temporary folder in
+    % tempdir during the run (long project paths break Stateflow builds).
+    %
     % Each test class writes <TestClass>.log in this folder. This function
-    % also writes runAmbientNodeFixVerification.log with the summary. All
+    % also writes the summary runAmbientNodeFixVerification.log (for the
+    % "colleague" and "motorcad" modes: runAmbientNodeFixVerification_<mode>.log). All
     % logs are overwritten at each run.
 
     % Copyright 2026 The MathWorks, Inc.
@@ -55,7 +62,7 @@ function results = runAmbientNodeFixVerification(mode)
     if ismember(mode, ["offline", "colleague", "all"])
         classes = [classes; "tVerifyOfflineSuites"; "tVerifyShippedModelsAmbientMask"];
     end
-    if ismember(mode, ["motorcad", "colleague", "all"])
+    if ismember(mode, ["motorcad", "all"])
         classes = [classes; "tVerifyWithMotorCAD"];
     end
     if ismember(mode, ["offline", "all"])
@@ -70,7 +77,13 @@ function results = runAmbientNodeFixVerification(mode)
 
     % Summary log (overwritten at each run). Mark it as running first, so
     % that an aborted run does not leave the summary of an older run.
-    summaryFile = fullfile(thisFolder, "runAmbientNodeFixVerification.log");
+    % One summary per mode, so that the "colleague" and "motorcad" runs of
+    % runMotorCADVerification do not overwrite each other
+    summaryName = "runAmbientNodeFixVerification.log";
+    if ismember(mode, ["colleague", "motorcad"])
+        summaryName = "runAmbientNodeFixVerification_" + mode + ".log";
+    end
+    summaryFile = fullfile(thisFolder, summaryName);
     fid = fopen(summaryFile, 'w');
     if fid >= 0
         fprintf(fid, 'Ambient-node fix verification summary\r\nMode     : %s\r\n', mode);
@@ -79,8 +92,15 @@ function results = runAmbientNodeFixVerification(mode)
         fclose(fid);
     end
 
+    % Simulink and Stateflow build files go to a short temporary folder.
+    % By default they go to the current folder, and with a long project
+    % path (for example under OneDrive) the Stateflow build fails with
+    % "build file name(s) exceed the Windows limit of 260 characters".
+    restoreCache = useShortBuildFolder(); %#ok<NASGU>
+
     runner = TestRunner.withTextOutput;
     results = runner.run(suite);
+    clear restoreCache
 
     fid = fopen(summaryFile, 'w');
     if fid < 0
@@ -114,4 +134,29 @@ function results = runAmbientNodeFixVerification(mode)
         fprintf(fid, 'Result   : INCOMPLETE\r\n');
     end
     fprintf('Summary written to %s\n', summaryFile);
+end
+
+function restore = useShortBuildFolder()
+    % Set the Simulink cache and code generation folders to a new short
+    % folder in tempdir. Deleting the returned object restores the
+    % previous settings and removes the folder.
+    folder = fullfile(tempdir, "ambfix_" + string(datetime('now', 'Format', 'yyyyMMdd_HHmmss')));
+    old = Simulink.fileGenControl('getConfig');
+    Simulink.fileGenControl('set', 'CacheFolder', char(folder), ...
+        'CodeGenFolder', char(folder), 'createDir', true);
+    fprintf('Simulink build files go to %s\n', folder);
+    restore = onCleanup(@() restoreBuildFolder(old, folder));
+end
+
+function restoreBuildFolder(old, folder)
+    try
+        Simulink.fileGenControl('setConfig', 'config', old);
+    catch ex
+        warning('Could not restore the Simulink build folders: %s', ex.message);
+    end
+    try
+        rmdir(folder, 's');
+    catch
+        % Files can still be locked; the folder is in tempdir anyway
+    end
 end

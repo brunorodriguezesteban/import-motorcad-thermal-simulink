@@ -5,10 +5,10 @@ function [CapMat, ResMat, PowMat, TempMat, NodeNames] = getThermalMatricesFromFi
 
     % Copyright 2022-2026 The MathWorks, Inc.
 
-    CapFileName = strrep(motFileName, '.mot', '.cmf');
-    ResFileName = strrep(motFileName, '.mot', '.rmf');
-    PowFileName = strrep(motFileName, '.mot', '.pmf');
-    TempFileName = strrep(motFileName, '.mot', '.tmf');
+    CapFileName = regexprep(motFileName, '\.mot$', '.cmf');
+    ResFileName = regexprep(motFileName, '\.mot$', '.rmf');
+    PowFileName = regexprep(motFileName, '\.mot$', '.pmf');
+    TempFileName = regexprep(motFileName, '\.mot$', '.tmf');
 
 
     % Read 1-D files

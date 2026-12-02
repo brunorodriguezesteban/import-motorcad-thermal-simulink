@@ -13,16 +13,23 @@ with a license. The most important run is with a NEW Motor-CAD version
 
        runMotorCADVerification
 
-4. Wait until it says "Finished" (30 minutes to a few hours). Motor-CAD
-   opens and closes several times; do not close it by hand.
-5. Send back the .zip file whose path is shown at the end (a folder window
-   opens on it). Send it whatever the result is.
+4. Wait until it says "Finished". Each Motor-CAD version takes from 30
+   minutes to a few hours. Motor-CAD opens and closes several times; do not
+   close it by hand.
+5. Send back the .zip files whose paths are shown at the end (a folder
+   window opens on them). Send them whatever the result is.
 
-At the end, the script says whether this Motor-CAD writes the NEW or the
-OLD export layout. If it says OLD and you also have a newer Motor-CAD, make
-the newer one the default and repeat steps 3 to 5. Send back every .zip
-file.
+Nothing needs to be configured:
+- If PyMotorCAD is not installed, or is too old, the script installs it.
+- The script finds the Motor-CAD versions installed on the computer (the
+  MOTORCAD_ACTIVEX setting is not needed) and tests them, newest first,
+  until both the NEW and the OLD export layouts have passed. It makes one
+  .zip file per Motor-CAD version. Zip files from earlier runs are moved to
+  the "old" subfolder, so send only the ones in the folder that opens.
+- Simulink build files go to a temporary folder, so a long folder path (for
+  example under OneDrive) is not a problem.
 
-Nothing needs to be configured. If PyMotorCAD is not installed, the script
-installs it. If something cannot be fixed automatically, the script stops
-with a message saying what to do.
+If the script says that Motor-CAD was not found but Motor-CAD is installed,
+run it with the path of the Motor-CAD executable, for example:
+
+       runMotorCADVerification("C:\ANSYS_Motor-CAD\2025_1_2\Motor-CAD_2025_1_2.exe")
